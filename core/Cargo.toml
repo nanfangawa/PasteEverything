@@ -1,0 +1,32 @@
+[package]
+name = "paste_core"
+version = "1.0.0"
+edition = "2021"
+description = "PasteEverything 核心：剪贴板读取、键入计划、模拟键盘输入、设置与全局热键"
+
+[lib]
+name = "paste_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+unicode-segmentation = "1.14"
+unicode-normalization = "0.1"
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

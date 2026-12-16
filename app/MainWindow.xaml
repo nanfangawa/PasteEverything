@@ -1,0 +1,421 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="PasteEverything.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="PasteEverything">
+
+    <!--
+        自绘标题栏：内容画到窗口顶部，标题条与内容共用同一底色。
+
+        Row0 标题条（拖动区，右上角是系统画的最小化/关闭）
+        Row1 内容区：中间一列最宽 520 居中，窗口再宽也只留白，不把控件拉变形。
+             MainPanel    运行状态 + 启停 + 两个入口卡
+             SectionPanel 二级页：快捷键页 / 输入模式页，顶部用 SelectorBar 切换
+    -->
+    <Grid x:Name="RootGrid"
+          Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+          SizeChanged="OnRootSizeChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ==================== 标题条（拖拽区 + 置顶小图标） ==================== -->
+        <!--
+            拖拽区只占左侧一列：置顶图标放在它外面，不经过非客户区命中测试，
+            可以直接接收点击；右侧留白由代码按系统标题栏 RightInset 计算，
+            让图标紧贴系统最小化按钮左侧。
+        -->
+        <Grid Grid.Row="0" Height="32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="TitleBarRegion"
+                  Grid.Column="0"
+                  Padding="12,0,0,0"
+                  Background="Transparent">
+                <StackPanel Orientation="Horizontal"
+                            Spacing="8"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False">
+                    <Border Width="16"
+                            Height="16"
+                            CornerRadius="4"
+                            Background="{StaticResource PeBrandBlueBrush}">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas Width="256" Height="256">
+                                <Rectangle Canvas.Left="58" Canvas.Top="54" Width="24" Height="148"
+                                           RadiusX="12" RadiusY="12" Fill="White" />
+                                <Rectangle Canvas.Left="100" Canvas.Top="66" Width="98" Height="26"
+                                           RadiusX="13" RadiusY="13" Fill="White" />
+                                <Rectangle Canvas.Left="100" Canvas.Top="115" Width="76" Height="26"
+                                           RadiusX="13" RadiusY="13" Fill="White" />
+                                <Rectangle Canvas.Left="100" Canvas.Top="164" Width="46" Height="26"
+                                           RadiusX="13" RadiusY="13" Fill="White" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                    <TextBlock Text="PasteEverything"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 窗口置顶开关：紧贴最小化按钮左侧；和系统标题栏按钮一样不进 Tab 焦点链 -->
+            <ToggleButton x:Name="PinButton"
+                          Grid.Column="1"
+                          Style="{StaticResource PePinButtonStyle}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,96,0"
+                          IsTabStop="False"
+                          ToolTipService.ToolTip="窗口置顶"
+                          AutomationProperties.Name="窗口置顶"
+                          Click="OnPinClick" />
+        </Grid>
+
+        <!-- ==================== 内容区（限宽居中） ==================== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="ContentColumn" Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ===== 主视图 ===== -->
+            <Grid x:Name="MainPanel" Grid.Column="1" Padding="20,4,20,18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" VerticalAlignment="Center" Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid Width="10" Height="10" VerticalAlignment="Center">
+                            <Ellipse x:Name="StatusDotOk" Fill="{ThemeResource SystemFillColorSuccessBrush}" />
+                            <Ellipse x:Name="StatusDotBusy" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                            <Ellipse x:Name="StatusDotIdle" Fill="{ThemeResource TextFillColorTertiaryBrush}" Visibility="Collapsed" />
+                            <Ellipse x:Name="StatusDotError" Fill="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" />
+                        </Grid>
+                        <TextBlock x:Name="StatusText" Style="{StaticResource PeStatusHeroStyle}" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="ErrorText"
+                               Style="{StaticResource PeErrorStyle}"
+                               Margin="20,0,0,0"
+                               Visibility="Collapsed" />
+
+                    <!-- 两个入口卡：窄窗口时改为上下堆叠（见下方 VisualState） -->
+                    <Grid x:Name="CardsGrid" ColumnSpacing="10" RowSpacing="10" Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Button x:Name="HotkeyCard"
+                                MinHeight="58"
+                                Padding="12,9"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Center"
+                                CornerRadius="10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                AutomationProperties.Name="设置快捷键"
+                                Click="OnHotkeyCardClick">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="快捷键"
+                                               FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock x:Name="HotkeyValue"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Path Grid.Column="1"
+                                      Width="13"
+                                      Height="13"
+                                      VerticalAlignment="Center"
+                                      Stretch="Uniform"
+                                      Stroke="{ThemeResource TextFillColorSecondaryBrush}"
+                                      StrokeThickness="1.7"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Data="M3 9 H14.6 M10 4.4 L14.6 9 L10 13.6" />
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="SpeedCard"
+                                Grid.Column="1"
+                                MinHeight="58"
+                                Padding="12,9"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Center"
+                                CornerRadius="10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                AutomationProperties.Name="切换输入模式"
+                                Click="OnSpeedCardClick">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="输入模式"
+                                               FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock x:Name="SpeedValue"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Path Grid.Column="1"
+                                      Width="13"
+                                      Height="13"
+                                      VerticalAlignment="Center"
+                                      Stretch="Uniform"
+                                      Stroke="{ThemeResource TextFillColorSecondaryBrush}"
+                                      StrokeThickness="1.7"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Data="M3 9 H14.6 M10 4.4 L14.6 9 L10 13.6" />
+                            </Grid>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+
+                <!-- 底部两个动作：立即输入（主操作）+ 暂停监听（状态切换） -->
+                <Grid Grid.Row="1" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button x:Name="PasteNowButton"
+                            Content="立即输入"
+                            Style="{ThemeResource AccentButtonStyle}"
+                            MinHeight="46"
+                            HorizontalAlignment="Stretch"
+                            CornerRadius="{StaticResource PeControlCorner}"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            ToolTipService.ToolTip="不最小化窗口，把剪贴板内容输入到上一个窗口，完成后自动回到本窗口（与按下快捷键效果相同）"
+                            AutomationProperties.Name="立即输入剪贴板内容"
+                            Click="OnPasteNowClick" />
+
+                    <Button x:Name="ToggleButton"
+                            Grid.Column="1"
+                            Content="暂停监听"
+                            MinHeight="46"
+                            HorizontalAlignment="Stretch"
+                            CornerRadius="{StaticResource PeControlCorner}"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Click="OnToggleClick" />
+                </Grid>
+
+                <TextBlock Grid.Row="2"
+                           Margin="0,14,0,0"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Style="{StaticResource PeCaptionStyle}">
+                    <Run Text="by nanfangawa" />
+                    <Run Text=" · " />
+                    <Hyperlink NavigateUri="https://github.com/nanfangawa/PasteEverything"
+                               UnderlineStyle="None">项目主页</Hyperlink>
+                    <Run Text=" · " />
+                    <Run x:Name="VersionRun" />
+                </TextBlock>
+
+            </Grid>
+
+            <!-- ===== 二级页：快捷键 / 输入模式 ===== -->
+            <Grid x:Name="SectionPanel" Grid.Column="1" Padding="20,4,20,18" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid>
+                    <Button x:Name="BackButton"
+                            MinHeight="30"
+                            Padding="8,0"
+                            CornerRadius="6"
+                            HorizontalAlignment="Left"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            BorderThickness="0"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            AutomationProperties.Name="返回主界面"
+                            Click="OnBackClick">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Path Width="12"
+                                  Height="12"
+                                  VerticalAlignment="Center"
+                                  Stretch="Uniform"
+                                  Stroke="{ThemeResource TextFillColorSecondaryBrush}"
+                                  StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Data="M15 9 H3.4 M8 4.4 L3.4 9 L8 13.6" />
+                            <TextBlock Text="返回" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <SelectorBar x:Name="SectionSelector"
+                                 HorizontalAlignment="Right"
+                                 SelectionChanged="OnSectionChanged">
+                        <SelectorBarItem x:Name="TabHotkey" Text="快捷键" />
+                        <SelectorBarItem x:Name="TabSpeed" Text="输入模式" />
+                    </SelectorBar>
+                </Grid>
+
+                <ScrollViewer x:Name="PageScroll"
+                              Grid.Row="1"
+                              Margin="0,12,0,0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <!-- 快捷键页 -->
+                        <StackPanel x:Name="HotkeyPage" Spacing="12">
+                            <Border Style="{StaticResource PeCardStyle}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="粘贴快捷键" Style="{StaticResource PeSectionTitleStyle}" />
+
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBox x:Name="HotkeyBox"
+                                                 IsReadOnly="True"
+                                                 IsTabStop="True"
+                                                 TextWrapping="NoWrap"
+                                                 MinHeight="36"
+                                                 Padding="12,0"
+                                                 CornerRadius="{StaticResource PeControlCorner}"
+                                                 FontSize="15"
+                                                 FontWeight="SemiBold"
+                                                 VerticalContentAlignment="Center"
+                                                 PlaceholderText="点击这里，然后按下组合键"
+
+                                                 LostFocus="OnHotkeyLostFocus"
+                                                 KeyDown="OnHotkeyKeyDown" />
+
+                                        <Button x:Name="ResetButton"
+                                                Grid.Column="1"
+                                                Content="恢复默认"
+                                                MinHeight="36"
+                                                Padding="12,0"
+                                                CornerRadius="{StaticResource PeControlCorner}"
+                                                Click="OnResetClick" />
+                                    </Grid>
+
+                                    <TextBlock x:Name="HotkeyHint"
+                                               Text="点击输入框后按下组合键，例如 Ctrl+Shift+V；改完立即生效"
+                                               Style="{StaticResource PeHintStyle}" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="在任意输入框里按下这个组合键，PasteEverything 就会把剪贴板内容打进去。"
+                                       Style="{StaticResource PeHintStyle}" />
+                        </StackPanel>
+
+                        <!-- 输入模式页 -->
+                        <StackPanel x:Name="SpeedPage" Spacing="12" Visibility="Collapsed">
+                            <Border Style="{StaticResource PeCardStyle}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="输入模式" Style="{StaticResource PeSectionTitleStyle}" />
+                                    <TextBlock Text="三档均保证不丢字；选中即生效，不需要保存"
+                                               Style="{StaticResource PeHintStyle}" />
+
+                                    <StackPanel Spacing="2" Margin="0,6,0,0">
+                                        <RadioButton x:Name="Speed1"
+                                                     GroupName="SpeedTier"
+                                                     Tag="1"
+                                                     Style="{StaticResource PeOptionRadioButtonStyle}"
+                                                     Checked="OnSpeedChecked">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock x:Name="Speed1Name" Style="{StaticResource PeOptionTitleStyle}" />
+                                                    <TextBlock x:Name="Speed1Desc" Style="{StaticResource PeOptionDescStyle}" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="Speed1Rate" Grid.Column="1" Style="{StaticResource PeOptionRateStyle}" />
+                                            </Grid>
+                                        </RadioButton>
+
+                                        <RadioButton x:Name="Speed2"
+                                                     GroupName="SpeedTier"
+                                                     Tag="2"
+                                                     Style="{StaticResource PeOptionRadioButtonStyle}"
+                                                     Checked="OnSpeedChecked">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock x:Name="Speed2Name" Style="{StaticResource PeOptionTitleStyle}" />
+                                                    <TextBlock x:Name="Speed2Desc" Style="{StaticResource PeOptionDescStyle}" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="Speed2Rate" Grid.Column="1" Style="{StaticResource PeOptionRateStyle}" />
+                                            </Grid>
+                                        </RadioButton>
+
+                                        <RadioButton x:Name="Speed3"
+                                                     GroupName="SpeedTier"
+                                                     Tag="3"
+                                                     Style="{StaticResource PeOptionRadioButtonStyle}"
+                                                     Checked="OnSpeedChecked">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock x:Name="Speed3Name" Style="{StaticResource PeOptionTitleStyle}" />
+                                                    <TextBlock x:Name="Speed3Desc" Style="{StaticResource PeOptionDescStyle}" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="Speed3Rate" Grid.Column="1" Style="{StaticResource PeOptionRateStyle}" />
+                                            </Grid>
+                                        </RadioButton>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

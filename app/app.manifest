@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="PasteEverything.app" />
+
+  <!--
+    默认以管理员身份启动。
+    Windows 的 UIPI 会静默丢掉“低权限进程发往高权限窗口”的模拟输入，
+    遇到以管理员运行的目标（BetterGI、部分游戏、某些管理工具）就表现为
+    “热键触发了、程序也在打字、但目标窗口一个字都收不到”。
+    高权限可以打低权限，反过来不行，所以这里直接要求提权。
+    代价：每次启动弹一次 UAC；不能随开机自启（需要改用计划任务）。
+  -->
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>

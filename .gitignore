@@ -1,0 +1,12 @@
+# 构建产物
+app/bin/
+app/obj/
+core/target/
+
+# IDE / 系统文件
+.vs/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+.DS_Store
