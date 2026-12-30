@@ -607,6 +607,21 @@ fn type_now(e: &Engine) -> Result<(), String> {
         return Err("剪贴板文本为空".into());
     }
 
+    // WM_HOTKEY 在按键按下瞬间触发，触发热键的修饰键可能仍未松开。
+    // 此时立刻注入 KEYEVENTF_UNICODE(VK_PACKET)，开头的空格/符号会与物理
+    // Ctrl/Shift/Alt 组合成系统或输入法快捷键而被吞掉，表现为开头丢字。
+    // 等修饰键全部松开并留一点缓冲，再开始打字。
+    for _ in 0..50 {
+        if e.cancel.load(Ordering::SeqCst) {
+            return Err("已取消".into());
+        }
+        if win::async_modifiers() == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(60));
+
     dbg(&format!(
         "type_now: {} 个单元, 焦点窗口 {:#x}",
         plan.len(),
